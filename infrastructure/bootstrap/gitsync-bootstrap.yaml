@@ -60,11 +60,12 @@ Resources:
           Value: !Ref Environment
 
   # The role Git sync assumes to create and update the stacks, in both Regions.
-  # Only AWS managed policies, no custom ones:
-  #   PowerUserAccess - everything the stacks create except IAM (VPC, ECS, ECR, ELB, S3, RDS,
-  #                     Secrets Manager, CloudFront, CloudWatch, Budgets) and the CloudFormation
-  #                     change sets Git sync runs
-  #   IAMFullAccess   - the stacks create IAM roles (GitHub OIDC role, ECS task roles, S3 replication role)
+  #   PowerUserAccess   - everything the stacks create except IAM (VPC, ECS, ECR, ELB, S3, RDS,
+  #                       Secrets Manager, Lambda, CloudFront, CloudWatch, Budgets), the
+  #                       CloudFormation change sets Git sync runs, and service-linked roles
+  #   GitSyncIamPolicy  - IAM, but only for this lab's own roles and policies (below).
+  #                       Not IAMFullAccess: that would let anyone who can merge to main create
+  #                       an administrator role.
   GitSyncRole:
     Type: AWS::IAM::Role
     Condition: CreateRole
@@ -80,7 +81,7 @@ Resources:
             Action: sts:AssumeRole
       ManagedPolicyArns:
         - !Sub 'arn:${AWS::Partition}:iam::aws:policy/PowerUserAccess'
-        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/IAMFullAccess'
+        - !Ref GitSyncIamPolicy
       Tags:
         - Key: Project
           Value: !Ref Project
@@ -88,6 +89,106 @@ Resources:
           Value: !Ref Owner
         - Key: Environment
           Value: !Ref Environment
+
+  # What Git sync may do in IAM, and nothing more:
+  #   - create, change and delete roles and customer managed policies named <project>-<env>-photos-*
+  #     (the GitHub OIDC role, ECS task roles, S3 replication role, key generator role and their policies)
+  #   - attach to those roles only those policies, plus the one AWS managed policy the templates use,
+  #     so it can never attach AdministratorAccess or IAMFullAccess
+  #   - pass those roles only to the services that use them (ECS tasks, S3 replication, Lambda)
+  #   - manage the GitHub OIDC identity provider (1-registry creates it in a fresh account)
+  # It may never change its own role or this policy, so it cannot widen its own access.
+  # Inline policies are not allowed at all (no iam:PutRolePolicy).
+  GitSyncIamPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Condition: CreateRole
+    Properties:
+      ManagedPolicyName: !Sub '${Project}-${Environment}-${Purpose}-gitsync-iam-policy'
+      Description: Lets CloudFormation Git sync manage only the delivery photo lab's own IAM roles and policies.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: ManageLabRoles
+            Effect: Allow
+            Action:
+              - iam:CreateRole
+              - iam:DeleteRole
+              - iam:GetRole
+              - iam:UpdateRole
+              - iam:UpdateRoleDescription
+              - iam:UpdateAssumeRolePolicy
+              - iam:TagRole
+              - iam:UntagRole
+              - iam:ListRoleTags
+              - iam:ListAttachedRolePolicies
+              - iam:ListRolePolicies
+              - iam:ListInstanceProfilesForRole
+              - iam:DetachRolePolicy
+            Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${Project}-${Environment}-${Purpose}-*'
+          - Sid: AttachOnlyLabPolicies
+            Effect: Allow
+            Action: iam:AttachRolePolicy
+            Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${Project}-${Environment}-${Purpose}-*'
+            Condition:
+              ArnLike:
+                iam:PolicyARN:
+                  - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${Project}-${Environment}-${Purpose}-*'
+                  - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy'
+          - Sid: ManageLabPolicies
+            Effect: Allow
+            Action:
+              - iam:CreatePolicy
+              - iam:DeletePolicy
+              - iam:GetPolicy
+              - iam:GetPolicyVersion
+              - iam:ListPolicyVersions
+              - iam:CreatePolicyVersion
+              - iam:DeletePolicyVersion
+              - iam:SetDefaultPolicyVersion
+              - iam:TagPolicy
+              - iam:UntagPolicy
+              - iam:ListPolicyTags
+              - iam:ListEntitiesForPolicy
+            Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${Project}-${Environment}-${Purpose}-*'
+          - Sid: PassLabRolesToTheirServices
+            Effect: Allow
+            Action: iam:PassRole
+            Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${Project}-${Environment}-${Purpose}-*'
+            Condition:
+              StringEquals:
+                iam:PassedToService:
+                  - ecs-tasks.amazonaws.com
+                  - s3.amazonaws.com
+                  - lambda.amazonaws.com
+          - Sid: ManageGitHubOidcProvider
+            Effect: Allow
+            Action:
+              - iam:CreateOpenIDConnectProvider
+              - iam:DeleteOpenIDConnectProvider
+              - iam:GetOpenIDConnectProvider
+              - iam:TagOpenIDConnectProvider
+              - iam:UntagOpenIDConnectProvider
+              - iam:AddClientIDToOpenIDConnectProvider
+              - iam:RemoveClientIDFromOpenIDConnectProvider
+              - iam:UpdateOpenIDConnectProviderThumbprint
+            Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com'
+          # Its own role and this policy also match the name pattern above, so lock them explicitly.
+          - Sid: NeverChangeItsOwnAccess
+            Effect: Deny
+            Action:
+              - iam:AttachRolePolicy
+              - iam:DetachRolePolicy
+              - iam:DeleteRole
+              - iam:UpdateRole
+              - iam:UpdateAssumeRolePolicy
+              - iam:PassRole
+              - iam:CreatePolicyVersion
+              - iam:DeletePolicyVersion
+              - iam:SetDefaultPolicyVersion
+              - iam:DeletePolicy
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${Project}-${Environment}-${Purpose}-gitsync-role'
+              - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${Project}-${Environment}-${Purpose}-gitsync-iam-policy'
 
 Outputs:
   ConnectionArn:

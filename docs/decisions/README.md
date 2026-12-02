@@ -121,3 +121,14 @@ Cost of viewing: data sent from CloudFront to viewers costs less per GB than fro
 - Releases are a reviewed change to `ImageTag` in this repository.
 - Names use `onward-dev-photos-*`, so this lab never collides with other labs in the same account.
 - There are no inline IAM policies; CI enforces this.
+- **The Git sync role cannot grant admin.** It has `PowerUserAccess` (no IAM) plus one customer managed policy for IAM:
+  - It may manage only roles and policies named `onward-dev-photos-*`.
+  - It may attach only those policies, plus `AmazonECSTaskExecutionRolePolicy`.
+  - It may pass roles only to ECS tasks, S3 and Lambda.
+  - It may never change its own role or policy.
+  - CI also refuses wildcard actions in Allow statements, so a merged template cannot hand out admin through a lab policy.
+
+  | Rejected | Why |
+  | --- | --- |
+  | `IAMFullAccess` | Anyone who can merge to `main` could create an administrator role, which is exactly the "too much access" the audit flagged. |
+  | A permissions boundary on every role | Stronger, but every role in every template must carry it and the boundary must be kept in step. Too heavy for this lab; noted for prod. |
