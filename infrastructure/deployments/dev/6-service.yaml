@@ -20,6 +20,12 @@ parameters:
   LogRetentionDays: '14'
   MaxUploadMb: '10'
 
+  # A photo link from the gallery works for 1 hour; a copied link stops working after that.
+  PhotoLinkTtlSeconds: '3600'
+  # 'true': the ALB serves only requests carrying CloudFront's secret origin header.
+  # Rollout on an existing setup: merge this stack with 'false', then 7-cdn, then 'true'.
+  EnforceOriginHeader: 'false'
+
   # Cost guardrail: emails at 80% actual and 100% forecast of the monthly budget.
   MonthlyBudgetUsd: '100'
   BudgetAlertEmail: sezikeyejadofils100@gmail.com

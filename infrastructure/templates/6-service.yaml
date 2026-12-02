@@ -2,12 +2,13 @@ AWSTemplateFormatVersion: '2010-09-09'
 Description: >
   Onward Logistics - Week 5 Lab 1: the delivery photo application on ECS Fargate in eu-west-1.
   Containers in the private subnets of two Availability Zones, behind an internet-facing
-  Application Load Balancer that accepts traffic only from CloudFront. Includes the task roles,
-  logs, scaling and the monthly budget alert.
+  Application Load Balancer that accepts traffic only from this stack's CloudFront distribution.
+  Includes the task roles, logs, scaling, the monthly budget alert, and the keys that sign photo links.
   Deployed by CloudFormation Git sync from infrastructure/deployments/dev/6-service.yaml.
 
 # Reading order: Parameters -> 1 Logs and cluster -> 2 Roles -> 3 Task definition
-#                -> 4 Load balancer -> 5 Service -> 6 Scaling -> 7 Budget -> Outputs
+#                -> 4 Load balancer -> 5 Service -> 6 Scaling -> 7 Budget
+#                -> 8 Origin verification -> 9 Photo link signing keys -> Outputs
 #
 # Releasing a new version: the app repository pushes image sha-<commit> to ECR; change ImageTag
 # in infrastructure/deployments/dev/6-service.yaml and merge. Git sync updates the task
@@ -65,12 +66,33 @@ Parameters:
     Type: Number
     Default: 10
 
+  PhotoLinkTtlSeconds:
+    Type: Number
+    Default: 3600
+    MinValue: 300
+    MaxValue: 86400
+    Description: How long a photo link from the gallery works. A copied link stops working after this.
+  EnforceOriginHeader:
+    Type: String
+    Default: 'true'
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Description: >
+      'true' - the ALB refuses (403) any request without CloudFront's secret origin header.
+      'false' only while rolling the header out: deploy this stack, then 7-cdn, then set 'true'.
+
   MonthlyBudgetUsd:
     Type: Number
     Default: 100
   BudgetAlertEmail:
     Type: String
     Description: Receives the budget alerts.
+
+Conditions:
+  RequireOriginHeader: !Equals
+    - !Ref EnforceOriginHeader
+    - 'true'
 
 Resources:
   # ============================================================ 1. Logs and cluster
@@ -131,6 +153,7 @@ Resources:
   # What the running application may do, and nothing more:
   #   - read and write photos under photos/ in the photo bucket (no listing, no permanent delete)
   #   - read the database secret that RDS manages
+  #   - read the private key that signs photo links
   PhotoAppPolicy:
     Type: AWS::IAM::ManagedPolicy
     Properties:
@@ -155,6 +178,10 @@ Resources:
             Action: secretsmanager:GetSecretValue
             Resource:
               Fn::ImportValue: !Sub '${Project}-${Environment}-${Purpose}-db-secret-arn'
+          - Sid: ReadPhotoLinkKey
+            Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource: !Ref PhotoLinkKeySecret
 
   # The identity the application code runs as. Its credentials come from ECS, never from code.
   TaskRole:
@@ -238,6 +265,13 @@ Resources:
             - Name: DB_SECRET_ARN
               Value:
                 Fn::ImportValue: !Sub '${Project}-${Environment}-${Purpose}-db-secret-arn'
+            # Photo links: the app signs each gallery link with this key; CloudFront checks it.
+            - Name: PHOTO_LINK_SECRET_ARN
+              Value: !Ref PhotoLinkKeySecret
+            - Name: PHOTO_LINK_KEY_PAIR_ID
+              Value: !Ref PhotoLinkPublicKey
+            - Name: PHOTO_LINK_TTL_SECONDS
+              Value: !Ref PhotoLinkTtlSeconds
           LogConfiguration:
             LogDriver: awslogs
             Options:
@@ -307,15 +341,38 @@ Resources:
         - Key: Environment
           Value: !Ref Environment
 
-  # Listens on port 80 (CloudFront -> ALB inside AWS) and forwards every request to the containers.
-  # Viewers always use HTTPS to CloudFront.
+  # Listens on port 80 (CloudFront -> ALB inside AWS). Viewers always use HTTPS to CloudFront.
+  # The security group admits every CloudFront distribution's IP ranges, including other people's.
+  # So the listener forwards only requests carrying the secret header that this service's
+  # distribution adds (section 8), and refuses everything else with 403.
   HttpListener:
     Type: AWS::ElasticLoadBalancingV2::Listener
     Properties:
       LoadBalancerArn: !Ref LoadBalancer
       Port: 80
       Protocol: HTTP
-      DefaultActions:
+      DefaultActions: !If
+        - RequireOriginHeader
+        - - Type: fixed-response
+            FixedResponseConfig:
+              StatusCode: '403'
+              ContentType: text/plain
+              MessageBody: Forbidden
+        - - Type: forward
+            TargetGroupArn: !Ref TargetGroup
+
+  FromOurCloudFrontRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref HttpListener
+      Priority: 1
+      Conditions:
+        - Field: http-header
+          HttpHeaderConfig:
+            HttpHeaderName: X-Origin-Verify
+            Values:
+              - !Sub '{{resolve:secretsmanager:${OriginVerifySecret}:SecretString}}'
+      Actions:
         - Type: forward
           TargetGroupArn: !Ref TargetGroup
 
@@ -417,9 +474,208 @@ Resources:
             - SubscriptionType: EMAIL
               Address: !Ref BudgetAlertEmail
 
+  # ============================================================ 8. Origin verification
+  # A random value only CloudFront and the ALB know. Generated by Secrets Manager, so it is never
+  # in Git: both this stack and 7-cdn read it with a {{resolve:secretsmanager}} dynamic reference.
+  OriginVerifySecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub '${Project}-${Environment}-${Purpose}-origin-verify'
+      Description: Header value CloudFront sends to the ALB; requests without it are refused.
+      GenerateSecretString:
+        PasswordLength: 40
+        ExcludePunctuation: true
+      Tags:
+        - Key: Project
+          Value: !Ref Project
+        - Key: Owner
+          Value: !Ref Owner
+        - Key: Environment
+          Value: !Ref Environment
+
+  # ============================================================ 9. Photo link signing keys
+  # Photo links in the gallery are CloudFront signed URLs that expire, so a copied link stops
+  # working (Head of Security: "no way to pass them around").
+  #   - A small Lambda function, run once by CloudFormation, generates an RSA key pair.
+  #   - The private key goes straight into Secrets Manager. It is never in Git, a template or a log.
+  #   - The public key is registered with CloudFront, and 7-cdn trusts its key group.
+  #   - The app reads the private key with its task role and signs each photo link.
+
+  # Holds the private key. The generated placeholder is replaced by the Lambda function at once.
+  # Do not change GenerateSecretString: CloudFormation would overwrite the key with a new placeholder.
+  PhotoLinkKeySecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub '${Project}-${Environment}-${Purpose}-photo-link-key'
+      Description: Private key (PEM) the photo app uses to sign CloudFront photo links.
+      GenerateSecretString:
+        PasswordLength: 32
+      Tags:
+        - Key: Project
+          Value: !Ref Project
+        - Key: Owner
+          Value: !Ref Owner
+        - Key: Environment
+          Value: !Ref Environment
+
+  # The key generator may write this one secret and its own logs, nothing else.
+  PhotoLinkKeyGeneratorPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub '${Project}-${Environment}-${Purpose}-link-key-generator-policy'
+      Description: Store the generated photo link private key in its secret.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: StorePrivateKey
+            Effect: Allow
+            Action: secretsmanager:PutSecretValue
+            Resource: !Ref PhotoLinkKeySecret
+          - Sid: WriteOwnLogs
+            Effect: Allow
+            Action:
+              - logs:CreateLogStream
+              - logs:PutLogEvents
+            Resource: !GetAtt PhotoLinkKeyGeneratorLogGroup.Arn
+
+  PhotoLinkKeyGeneratorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${Project}-${Environment}-${Purpose}-link-key-generator-role'
+      Description: Identity of the function that generates the photo link signing key.
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Ref PhotoLinkKeyGeneratorPolicy
+      Tags:
+        - Key: Project
+          Value: !Ref Project
+        - Key: Owner
+          Value: !Ref Owner
+        - Key: Environment
+          Value: !Ref Environment
+
+  PhotoLinkKeyGeneratorLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${Project}-${Environment}-${Purpose}-link-key-generator'
+      RetentionInDays: !Ref LogRetentionDays
+      Tags:
+        - Key: Project
+          Value: !Ref Project
+        - Key: Owner
+          Value: !Ref Owner
+        - Key: Environment
+          Value: !Ref Environment
+
+  # Runs only when CloudFormation creates the key (custom resource below). It is outside the VPC
+  # and reaches only Secrets Manager. It logs errors, never key material.
+  PhotoLinkKeyGeneratorFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${Project}-${Environment}-${Purpose}-link-key-generator'
+      Description: Generates the RSA key pair that signs CloudFront photo links (run by CloudFormation).
+      Runtime: nodejs22.x
+      Handler: index.handler
+      Architectures:
+        - arm64
+      MemorySize: 256
+      Timeout: 60
+      Role: !GetAtt PhotoLinkKeyGeneratorRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref PhotoLinkKeyGeneratorLogGroup
+      Code:
+        ZipFile: |
+          const crypto = require('crypto');
+          const https = require('https');
+          const { SecretsManagerClient, PutSecretValueCommand } = require('@aws-sdk/client-secrets-manager');
+          const secrets = new SecretsManagerClient({});
+
+          // Tells CloudFormation the result (the custom resource response protocol).
+          function respond(event, status, data, reason) {
+            const body = JSON.stringify({
+              Status: status,
+              Reason: reason || 'See the function log group',
+              PhysicalResourceId: event.PhysicalResourceId || event.LogicalResourceId,
+              StackId: event.StackId,
+              RequestId: event.RequestId,
+              LogicalResourceId: event.LogicalResourceId,
+              Data: data,
+            });
+            return new Promise((resolve, reject) => {
+              const req = https.request(event.ResponseURL, {
+                method: 'PUT',
+                headers: { 'Content-Type': '', 'Content-Length': Buffer.byteLength(body) },
+              }, (res) => { res.resume(); res.on('end', resolve); });
+              req.on('error', reject);
+              req.end(body);
+            });
+          }
+
+          exports.handler = async (event) => {
+            try {
+              let data = {};
+              if (event.RequestType !== 'Delete') {
+                const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
+                  modulusLength: 2048,
+                  publicKeyEncoding: { type: 'spki', format: 'pem' },
+                  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+                });
+                await secrets.send(new PutSecretValueCommand({
+                  SecretId: event.ResourceProperties.SecretArn,
+                  SecretString: privateKey,
+                }));
+                data = { PublicKeyPem: publicKey };
+              }
+              await respond(event, 'SUCCESS', data);
+            } catch (err) {
+              console.error('Key generation failed:', err.name, err.message);
+              await respond(event, 'FAILED', {}, err.message);
+            }
+          };
+      Tags:
+        - Key: Project
+          Value: !Ref Project
+        - Key: Owner
+          Value: !Ref Owner
+        - Key: Environment
+          Value: !Ref Environment
+
+  # Creating this runs the function once: new key pair, private half into the secret.
+  PhotoLinkKey:
+    Type: Custom::PhotoLinkKey
+    Properties:
+      ServiceToken: !GetAtt PhotoLinkKeyGeneratorFunction.Arn
+      SecretArn: !Ref PhotoLinkKeySecret
+
+  # The public half, registered with CloudFront. Ref returns the ID sent as Key-Pair-Id.
+  PhotoLinkPublicKey:
+    Type: AWS::CloudFront::PublicKey
+    Properties:
+      PublicKeyConfig:
+        Name: !Sub '${Project}-${Environment}-${Purpose}-photo-link-key'
+        CallerReference: !Sub '${AWS::StackName}-photo-link-key'
+        Comment: Verifies the photo app's signed photo links.
+        EncodedKey: !GetAtt PhotoLinkKey.PublicKeyPem
+
+  # 7-cdn trusts this key group on the photo path: an unsigned or expired link gets 403 at the edge.
+  PhotoLinkKeyGroup:
+    Type: AWS::CloudFront::KeyGroup
+    Properties:
+      KeyGroupConfig:
+        Name: !Sub '${Project}-${Environment}-${Purpose}-photo-links'
+        Comment: Keys whose signed photo links CloudFront accepts.
+        Items:
+          - !Ref PhotoLinkPublicKey
+
 Outputs:
   LoadBalancerDnsName:
-    Description: CloudFront's origin. Requests from anywhere else are refused by the security group.
+    Description: CloudFront's origin. Others are refused by the security group and the origin header rule.
     Value: !GetAtt LoadBalancer.DNSName
     Export:
       Name: !Sub '${Project}-${Environment}-${Purpose}-alb-dns'
@@ -427,3 +683,11 @@ Outputs:
     Value: !Ref Cluster
   ServiceName:
     Value: !GetAtt Service.Name
+  PhotoLinkKeyGroupId:
+    Description: Trusted by 7-cdn on the photo path, so photos open only through signed links.
+    Value: !Ref PhotoLinkKeyGroup
+    Export:
+      Name: !Sub '${Project}-${Environment}-${Purpose}-photo-link-key-group-id'
+  OriginVerifySecretName:
+    Description: 7-cdn reads the origin header value from this secret.
+    Value: !Sub '${Project}-${Environment}-${Purpose}-origin-verify'
