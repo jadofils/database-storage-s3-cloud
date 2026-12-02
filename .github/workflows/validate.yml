@@ -51,6 +51,42 @@ jobs:
           fi
           echo "No inline IAM policies."
 
+      # Git sync may write any policy named onward-dev-photos-*, so CI refuses wildcard actions
+      # ("*" or "service:*") in Allow statements: every permission must be named. This keeps a
+      # merged template from handing out administrator-like access through a lab policy.
+      # Deny statements may use wildcards (for example, deny s3:* without HTTPS).
+      - name: No wildcard actions in Allow statements
+        shell: python
+        run: |
+          import glob, sys, yaml
+
+          class CfnLoader(yaml.SafeLoader):
+              pass
+          CfnLoader.add_multi_constructor('!', lambda loader, tag, node: None)
+
+          def statements(node):
+              if isinstance(node, dict):
+                  if 'Effect' in node and 'Action' in node:
+                      yield node
+                  for value in node.values():
+                      yield from statements(value)
+              elif isinstance(node, list):
+                  for value in node:
+                      yield from statements(value)
+
+          bad = []
+          for path in sorted(glob.glob('infrastructure/**/*.yaml', recursive=True)):
+              template = yaml.load(open(path, encoding='utf-8'), Loader=CfnLoader) or {}
+              for st in statements(template.get('Resources', {})):
+                  actions = st['Action'] if isinstance(st['Action'], list) else [st['Action']]
+                  for action in actions:
+                      if st['Effect'] == 'Allow' and isinstance(action, str) and action.split(':')[-1] == '*':
+                          bad.append(f"{path}: {st.get('Sid', '(no Sid)')} allows {action}")
+
+          for line in bad:
+              print(f"::error::{line}")
+          sys.exit(1 if bad else print("No wildcard actions in Allow statements."))
+
       # No access keys may be created for anyone: the setup is keyless.
       - name: No IAM users or access keys
         run: |

@@ -36,7 +36,18 @@ aws s3 cp "s3://$BUCKET/$KEY" /tmp/photo                            # AccessDeni
 curl -I "http://<ALB DNS name>/"                                    # times out: the ALB accepts CloudFront only
 ```
 
-The photo loads only from `URL/api/photos/<id>/image`.
+Photos load only through the app's **signed links**, and a link cannot be passed around for long:
+
+```bash
+LINK=$(curl -s "$URL/api/photos" | jq -r '.[0].imageUrl')       # signed, expires in 1 hour
+curl -sI "$URL$LINK" | head -1                                   # 200
+curl -sI "$URL${LINK%%\?*}" | head -1                           # same photo, no signature: 403 at the edge
+curl -sI "$URL${LINK/Signature=/Signature=x}" | head -1          # tampered signature: 403
+```
+
+Decode the `Policy` value to show the expiry and the single-photo resource. After an hour, the first link returns 403 too.
+
+Another CloudFront distribution pointed at the ALB is refused as well: without the secret `X-Origin-Verify` header the listener answers 403 (rule `FromOurCloudFrontRule`).
 
 ## 4. No credentials in the repositories or the application code
 
@@ -68,7 +79,11 @@ aws s3api head-object --bucket $BUCKET --key "$KEY" --query ReplicationStatus   
 aws s3api head-object --bucket $REPLICA --key "$KEY" --region eu-central-1 --query '[StorageClass,ContentLength]'
 ```
 
-**Protected if Ireland is lost:** every photo (Frankfurt copy, deletions not replicated).
+**Protected if Ireland is lost:** every photo (Frankfurt copy, deletions not replicated), with its photo ID, delivery reference, title and upload time as metadata:
+
+```bash
+aws s3api head-object --bucket $REPLICA --key "$KEY" --region eu-central-1 --query Metadata
+```
 
 **Not protected:**
 - the photo *details* in RDS (latest snapshot only, same Region);
