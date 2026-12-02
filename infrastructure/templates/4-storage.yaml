@@ -14,13 +14,13 @@ Description: >
 #   no direct access      -> Block Public Access + policy: downloads only through the VPC endpoint
 #   no wiping             -> nobody may permanently delete a photo version
 
+# Tags: Project, Owner and Environment are stack tags set in this stack's deployment file;
+# CloudFormation applies them to every resource that supports tags. Only Name tags are set here.
+
 Parameters:
   Project:
     Type: String
     Default: onward
-  Owner:
-    Type: String
-    Default: Jado Fils SEZIKEYE
   Environment:
     Type: String
     Default: dev
@@ -68,13 +68,6 @@ Resources:
             Action: sts:AssumeRole
       ManagedPolicyArns:
         - !Ref ReplicationPolicy
-      Tags:
-        - Key: Project
-          Value: !Ref Project
-        - Key: Owner
-          Value: !Ref Owner
-        - Key: Environment
-          Value: !Ref Environment
 
   # Read from the photo bucket, write to the replica bucket. Bucket ARNs are built from the
   # naming pattern, because exports do not cross Regions and the bucket must not depend on the role.
@@ -164,12 +157,6 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub '${Project}-${Environment}-${Purpose}'
-        - Key: Project
-          Value: !Ref Project
-        - Key: Owner
-          Value: !Ref Owner
-        - Key: Environment
-          Value: !Ref Environment
 
   # ============================================================ 3. Bucket policy
   # 1. No request without HTTPS.

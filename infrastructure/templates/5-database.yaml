@@ -11,13 +11,13 @@ Description: >
 # The photo FILES are in S3; only their details are here. Each row stores the S3 object key
 # (and version) of its photo, which is the link between the record and the photo.
 
+# Tags: Project, Owner and Environment are stack tags set in this stack's deployment file;
+# CloudFormation applies them to every resource that supports tags. Only Name tags are set here.
+
 Parameters:
   Project:
     Type: String
     Default: onward
-  Owner:
-    Type: String
-    Default: Jado Fils SEZIKEYE
   Environment:
     Type: String
     Default: dev
@@ -75,13 +75,6 @@ Resources:
       SubnetIds: !Split
         - ','
         - Fn::ImportValue: !Sub '${Project}-${Environment}-${Purpose}-db-subnet-ids'
-      Tags:
-        - Key: Project
-          Value: !Ref Project
-        - Key: Owner
-          Value: !Ref Owner
-        - Key: Environment
-          Value: !Ref Environment
 
   # ============================================================ 2. Database instance
   # Multi-AZ: a standby in the second zone takes over automatically if the first zone fails.
@@ -115,17 +108,9 @@ Resources:
       PreferredMaintenanceWindow: 'sun:02:30-sun:03:30'
       CopyTagsToSnapshot: true
       DeletionProtection: !Ref DeletionProtection
-      AutoMinorVersionUpgrade: true
-      EnablePerformanceInsights: false
       Tags:
         - Key: Name
           Value: !Sub '${Project}-${Environment}-${Purpose}-db'
-        - Key: Project
-          Value: !Ref Project
-        - Key: Owner
-          Value: !Ref Owner
-        - Key: Environment
-          Value: !Ref Environment
 
 Outputs:
   DatabaseEndpoint:

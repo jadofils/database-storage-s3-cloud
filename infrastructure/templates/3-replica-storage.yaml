@@ -12,13 +12,13 @@ Description: >
 # nobody can permanently delete a photo version in it, and deletions in the primary bucket
 # are not copied here.
 
+# Tags: Project, Owner and Environment are stack tags set in this stack's deployment file;
+# CloudFormation applies them to every resource that supports tags. Only Name tags are set here.
+
 Parameters:
   Project:
     Type: String
     Default: onward
-  Owner:
-    Type: String
-    Default: Jado Fils SEZIKEYE
   Environment:
     Type: String
     Default: dev
@@ -57,12 +57,6 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub '${Project}-${Environment}-${Purpose}-replica'
-        - Key: Project
-          Value: !Ref Project
-        - Key: Owner
-          Value: !Ref Owner
-        - Key: Environment
-          Value: !Ref Environment
 
   # ============================================================ 2. Bucket policy
   # Refuses any request without HTTPS, and refuses permanent deletion of any photo version by

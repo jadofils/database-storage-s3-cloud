@@ -13,13 +13,13 @@ Description: >
 # This distribution is the only way in: the ALB's security group accepts CloudFront's ranges only,
 # and its listener forwards only requests carrying the secret X-Origin-Verify header added here.
 
+# Tags: Project, Owner and Environment are stack tags set in this stack's deployment file;
+# CloudFormation applies them to every resource that supports tags. Only Name tags are set here.
+
 Parameters:
   Project:
     Type: String
     Default: onward
-  Owner:
-    Type: String
-    Default: Jado Fils SEZIKEYE
   Environment:
     Type: String
     Default: dev
@@ -73,7 +73,6 @@ Resources:
           TargetOriginId: photos-alb
           ViewerProtocolPolicy: redirect-to-https
           AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
-          CachedMethods: [GET, HEAD]
           Compress: true
           CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
           OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
@@ -87,18 +86,10 @@ Resources:
             TargetOriginId: photos-alb
             ViewerProtocolPolicy: redirect-to-https
             AllowedMethods: [GET, HEAD]
-            CachedMethods: [GET, HEAD]
             Compress: true
             CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
             TrustedKeyGroups:
               - Fn::ImportValue: !Sub '${Project}-${Environment}-${Purpose}-photo-link-key-group-id'
-      Tags:
-        - Key: Project
-          Value: !Ref Project
-        - Key: Owner
-          Value: !Ref Owner
-        - Key: Environment
-          Value: !Ref Environment
 
 Outputs:
   DistributionId:

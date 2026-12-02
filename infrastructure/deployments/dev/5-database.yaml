@@ -4,7 +4,6 @@ template-file-path: infrastructure/templates/5-database.yaml
 
 parameters:
   Project: onward
-  Owner: Jado Fils SEZIKEYE
   Environment: dev
   Purpose: photos
 

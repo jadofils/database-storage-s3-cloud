@@ -4,7 +4,6 @@ template-file-path: infrastructure/templates/4-storage.yaml
 
 parameters:
   Project: onward
-  Owner: Jado Fils SEZIKEYE
   Environment: dev
   Purpose: photos
 

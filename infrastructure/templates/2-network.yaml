@@ -12,13 +12,13 @@ Description: >
 #                                                                          \-> S3 photos (gateway endpoint)
 # Nothing in the private or isolated subnets has a route to the internet.
 
+# Tags: Project, Owner and Environment are stack tags set in this stack's deployment file;
+# CloudFormation applies them to every resource that supports tags. Only Name tags are set here.
+
 Parameters:
   Project:
     Type: String
     Default: onward
-  Owner:
-    Type: String
-    Default: Jado Fils SEZIKEYE
   Environment:
     Type: String
     Default: dev
@@ -79,12 +79,6 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub '${Project}-${Environment}-${Purpose}-vpc'
-        - Key: Project
-          Value: !Ref Project
-        - Key: Owner
-          Value: !Ref Owner
-        - Key: Environment
-          Value: !Ref Environment
 
   # The VPC's door to the internet. Only the public subnets (the load balancer) use it.
   InternetGateway:
@@ -93,12 +87,6 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub '${Project}-${Environment}-${Purpose}-igw'
-        - Key: Project
-          Value: !Ref Project
-        - Key: Owner
-          Value: !Ref Owner
-        - Key: Environment
-          Value: !Ref Environment
 
   InternetGatewayAttachment:
     Type: AWS::EC2::VPCGatewayAttachment
@@ -118,12 +106,6 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub '${Project}-${Environment}-${Purpose}-public-1'
-        - Key: Project
-          Value: !Ref Project
-        - Key: Owner
-          Value: !Ref Owner
-        - Key: Environment
-          Value: !Ref Environment
 
   PublicSubnet2:
     Type: AWS::EC2::Subnet
@@ -135,12 +117,6 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub '${Project}-${Environment}-${Purpose}-public-2'
-        - Key: Project
-          Value: !Ref Project
-        - Key: Owner
-          Value: !Ref Owner
-        - Key: Environment
-          Value: !Ref Environment
 
   # Private: the containers. No public IPs and no internet route; AWS services via endpoints.
   AppSubnet1:
@@ -152,12 +128,6 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub '${Project}-${Environment}-${Purpose}-app-1'
-        - Key: Project
-          Value: !Ref Project
-        - Key: Owner
-          Value: !Ref Owner
-        - Key: Environment
-          Value: !Ref Environment
 
   AppSubnet2:
     Type: AWS::EC2::Subnet
@@ -168,12 +138,6 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub '${Project}-${Environment}-${Purpose}-app-2'
-        - Key: Project
-          Value: !Ref Project
-        - Key: Owner
-          Value: !Ref Owner
-        - Key: Environment
-          Value: !Ref Environment
 
   # Isolated: the database. Its route table has only the local VPC route.
   DbSubnet1:
@@ -185,12 +149,6 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub '${Project}-${Environment}-${Purpose}-db-1'
-        - Key: Project
-          Value: !Ref Project
-        - Key: Owner
-          Value: !Ref Owner
-        - Key: Environment
-          Value: !Ref Environment
 
   DbSubnet2:
     Type: AWS::EC2::Subnet
@@ -201,12 +159,6 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub '${Project}-${Environment}-${Purpose}-db-2'
-        - Key: Project
-          Value: !Ref Project
-        - Key: Owner
-          Value: !Ref Owner
-        - Key: Environment
-          Value: !Ref Environment
 
   # ============================================================ 3. Routing
   # Public route table: the only one with 0.0.0.0/0, pointing at the internet gateway.
@@ -217,12 +169,6 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub '${Project}-${Environment}-${Purpose}-public-rt'
-        - Key: Project
-          Value: !Ref Project
-        - Key: Owner
-          Value: !Ref Owner
-        - Key: Environment
-          Value: !Ref Environment
 
   PublicDefaultRoute:
     Type: AWS::EC2::Route
@@ -252,12 +198,6 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub '${Project}-${Environment}-${Purpose}-app-rt'
-        - Key: Project
-          Value: !Ref Project
-        - Key: Owner
-          Value: !Ref Owner
-        - Key: Environment
-          Value: !Ref Environment
 
   AppSubnet1RouteTableAssociation:
     Type: AWS::EC2::SubnetRouteTableAssociation
@@ -279,12 +219,6 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub '${Project}-${Environment}-${Purpose}-db-rt'
-        - Key: Project
-          Value: !Ref Project
-        - Key: Owner
-          Value: !Ref Owner
-        - Key: Environment
-          Value: !Ref Environment
 
   DbSubnet1RouteTableAssociation:
     Type: AWS::EC2::SubnetRouteTableAssociation
@@ -315,12 +249,6 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub '${Project}-${Environment}-${Purpose}-alb-sg'
-        - Key: Project
-          Value: !Ref Project
-        - Key: Owner
-          Value: !Ref Owner
-        - Key: Environment
-          Value: !Ref Environment
 
   # Containers: accept the application port only from the load balancer.
   TaskSecurityGroup:
@@ -338,12 +266,6 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub '${Project}-${Environment}-${Purpose}-task-sg'
-        - Key: Project
-          Value: !Ref Project
-        - Key: Owner
-          Value: !Ref Owner
-        - Key: Environment
-          Value: !Ref Environment
 
   # Database: accepts PostgreSQL only from the containers. No other source, no public access.
   DbSecurityGroup:
@@ -361,12 +283,6 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub '${Project}-${Environment}-${Purpose}-db-sg'
-        - Key: Project
-          Value: !Ref Project
-        - Key: Owner
-          Value: !Ref Owner
-        - Key: Environment
-          Value: !Ref Environment
 
   # Interface endpoints: accept HTTPS only from the containers.
   EndpointSecurityGroup:
@@ -384,12 +300,6 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub '${Project}-${Environment}-${Purpose}-endpoint-sg'
-        - Key: Project
-          Value: !Ref Project
-        - Key: Owner
-          Value: !Ref Owner
-        - Key: Environment
-          Value: !Ref Environment
 
   # ============================================================ 5. VPC endpoints (private paths to AWS, instead of a NAT gateway)
   # S3 gateway endpoint: how the containers reach the photo bucket and ECR's image layers.
