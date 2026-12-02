@@ -23,8 +23,8 @@ parameters:
   # A photo link from the gallery works for 1 hour; a copied link stops working after that.
   PhotoLinkTtlSeconds: '3600'
   # 'true': the ALB serves only requests carrying CloudFront's secret origin header.
-  # Rollout on an existing setup: merge this stack with 'false', then 7-cdn, then 'true'.
-  EnforceOriginHeader: 'false'
+  # (On an existing setup, roll out with 'false' first, then 7-cdn, then 'true'.)
+  EnforceOriginHeader: 'true'
 
   # Cost guardrail: emails at 80% actual and 100% forecast of the monthly budget.
   MonthlyBudgetUsd: '100'
