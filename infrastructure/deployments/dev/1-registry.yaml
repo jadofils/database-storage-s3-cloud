@@ -5,7 +5,6 @@ template-file-path: infrastructure/templates/1-registry.yaml
 
 parameters:
   Project: onward
-  Owner: Jado Fils SEZIKEYE
   Environment: dev
   Purpose: photos
 

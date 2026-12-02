@@ -11,14 +11,14 @@ Description: >
 # exchanges it for temporary credentials on one role that trusts only the main branch of the
 # application repository and may only push to this one repository.
 
+# Tags: Project, Owner and Environment are stack tags set in this stack's deployment file;
+# CloudFormation applies them to every resource that supports tags. Only Name tags are set here.
+
 Parameters:
   Project:
     Type: String
     Default: onward
     AllowedPattern: '^[a-z0-9-]{2,12}$'
-  Owner:
-    Type: String
-    Default: Jado Fils SEZIKEYE
   Environment:
     Type: String
     Default: dev
@@ -70,16 +70,13 @@ Conditions:
 
 Resources:
   # ============================================================ 1. Image registry
-  # This repository stores the photo application's container images. Every tag is immutable
-  # except "latest", so a released sha-<commit> image can never be overwritten.
+  # This repository stores the photo application's container images. Every tag is immutable:
+  # a released sha-<commit> image can never be overwritten.
   PhotosRepository:
     Type: AWS::ECR::Repository
     Properties:
       RepositoryName: !Sub '${Project}-${Environment}-${Purpose}'
-      ImageTagMutability: IMMUTABLE_WITH_EXCLUSION
-      ImageTagMutabilityExclusionFilters:
-        - ImageTagMutabilityExclusionFilterType: WILDCARD
-          ImageTagMutabilityExclusionFilterValue: latest
+      ImageTagMutability: IMMUTABLE
       ImageScanningConfiguration:
         ScanOnPush: true
       EncryptionConfiguration:
@@ -90,12 +87,6 @@ Resources:
             "rules": [
               {
                 "rulePriority": 1,
-                "description": "Remove untagged layers left by replaced tags after 7 days",
-                "selection": { "tagStatus": "untagged", "countType": "sinceImagePushed", "countUnit": "days", "countNumber": 7 },
-                "action": { "type": "expire" }
-              },
-              {
-                "rulePriority": 2,
                 "description": "Keep the last ${ImagesToKeep} released images for rollback",
                 "selection": { "tagStatus": "tagged", "tagPrefixList": ["sha-"], "countType": "imageCountMoreThan", "countNumber": ${ImagesToKeep} },
                 "action": { "type": "expire" }
@@ -105,12 +96,6 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub '${Project}-${Environment}-${Purpose}'
-        - Key: Project
-          Value: !Ref Project
-        - Key: Owner
-          Value: !Ref Owner
-        - Key: Environment
-          Value: !Ref Environment
 
   # ============================================================ 2. Keyless access for GitHub Actions
   # GitHub's OIDC issuer. Created only if the account does not have it yet (one per account).
@@ -121,13 +106,6 @@ Resources:
       Url: https://token.actions.githubusercontent.com
       ClientIdList:
         - sts.amazonaws.com
-      Tags:
-        - Key: Project
-          Value: !Ref Project
-        - Key: Owner
-          Value: !Ref Owner
-        - Key: Environment
-          Value: !Ref Environment
 
   # This policy lets the build push images to this one repository and nothing else.
   # A customer managed policy, never an inline one.
@@ -147,10 +125,7 @@ Resources:
             Effect: Allow
             Action:
               - ecr:BatchCheckLayerAvailability
-              - ecr:BatchGetImage
               - ecr:CompleteLayerUpload
-              - ecr:DescribeImages
-              - ecr:GetDownloadUrlForLayer
               - ecr:InitiateLayerUpload
               - ecr:PutImage
               - ecr:UploadLayerPart
@@ -180,19 +155,10 @@ Resources:
                 token.actions.githubusercontent.com:sub: !Sub 'repo:${GitHubOwner}@${GitHubOwnerId}/${AppRepository}@${AppRepositoryId}:ref:refs/heads/main'
       ManagedPolicyArns:
         - !Ref EcrPushPolicy
-      Tags:
-        - Key: Project
-          Value: !Ref Project
-        - Key: Owner
-          Value: !Ref Owner
-        - Key: Environment
-          Value: !Ref Environment
 
 Outputs:
   RepositoryName:
     Value: !Ref PhotosRepository
-    Export:
-      Name: !Sub '${Project}-${Environment}-${Purpose}-repository-name'
   RepositoryUri:
     Description: Where GitHub Actions pushes images and ECS pulls them from (through VPC endpoints).
     Value: !GetAtt PhotosRepository.RepositoryUri

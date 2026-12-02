@@ -23,7 +23,7 @@
 | Amazon CloudFront | Serves photos from the edge | Data transfer out to the internet: GB viewed per month; HTTPS requests per month; regions Europe and Africa |
 | Amazon VPC | Interface endpoints | 4 interface endpoints (`ecr.api`, `ecr.dkr`, `logs`, `secretsmanager`) × 2 Availability Zones; data processed |
 | Amazon CloudWatch | Container logs | Logs ingested (GB) with 14-day retention |
-| Amazon ECR | Container images | About 1 GB stored (15 images kept) |
+| Amazon ECR | Container images | About 1 GB stored (15 released images kept) |
 
 **Not billed for this use:**
 - the S3 gateway endpoint;
