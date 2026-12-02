@@ -84,8 +84,8 @@ This suits Onward better than the other options because:
 
 ### Limits and risks of my design
 
-- **One Region for details:** if Ireland is lost, the photo *details* in RDS are not in Frankfurt. The photos are, and they can be matched again by delivery reference from the key and object metadata. Copying RDS snapshots to Frankfurt would close this gap.
+- **One Region for details:** if Ireland is lost, the photo *details* in RDS are not in Frankfurt. The photos are, and each one carries its photo ID, delivery reference, title and upload time as S3 metadata, so they can be matched to deliveries again. Copying RDS snapshots to Frankfurt would close this gap.
 - **Replication is not instant:** a photo uploaded seconds before a Regional failure may not be in Frankfurt yet. S3 Replication Time Control would guarantee 15 minutes, at extra cost.
-- **No sign-in:** anyone with the application URL can view the gallery. The lab does not require sign-in, but production needs it, and then signed cookies on CloudFront.
-- **Edge cache after deletion:** a deleted photo can still be served from a CloudFront edge for up to a day, unless the cache is invalidated.
+- **No sign-in:** anyone with the application URL can view the gallery. Photo links expire after an hour, so a copied link does not give lasting access. The application URL itself still opens the gallery, though. Production needs sign-in, and then CloudFront signed cookies per session.
+- **Edge cache after deletion:** a deleted photo may stay in a CloudFront edge cache, but only links handed out before the deletion can reach it, and they expire within the hour.
 - **Origin traffic:** CloudFront reaches the ALB over HTTP inside AWS, because there is no custom domain or certificate in this lab. Viewers always use HTTPS.

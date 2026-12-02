@@ -23,7 +23,7 @@
 
 | Security group | Accepts | From |
 | --- | --- | --- |
-| `alb-sg` | TCP 80 | CloudFront origin-facing prefix list only |
+| `alb-sg` | TCP 80 | CloudFront origin-facing prefix list only (the listener also requires the secret `X-Origin-Verify` header) |
 | `task-sg` | TCP 8080 | `alb-sg` only |
 | `db-sg` | TCP 5432 | `task-sg` only |
 | `endpoint-sg` | TCP 443 | `task-sg` only |
@@ -35,13 +35,14 @@
 2. CloudFront passes the upload to the **ALB**. Uploads are never cached.
 3. The ALB forwards it to a **Fargate task** in a private subnet.
 4. The task generates a key `photos/<yyyy>/<MM>/<uuid>.<ext>` and puts the file in the **S3 photo bucket**, through the gateway endpoint. S3 returns a version ID.
+   The file carries S3 metadata: photo ID, delivery reference, title and upload time.
 5. The task writes a row to **RDS** with the title, description, delivery reference, city, who uploaded it, and the S3 key and version. The key links the record to its photo.
 6. **S3 replication** copies the new photo to the **replica bucket in eu-central-1**, usually within minutes.
 
 **View**
 1. The gallery page asks `/api/photos` for the list (details from RDS, never cached).
-2. Each photo is shown from `/api/photos/<id>/image`.
-3. On the first request, CloudFront fetches it from the ALB. The task streams it from S3 and sends `Cache-Control: public, max-age=86400`.
+2. Each photo is shown from a **signed link**: `/api/photos/<id>/image?Policy=…&Signature=…&Key-Pair-Id=…`. The task signs it with the private key from Secrets Manager. It works for one hour and opens that one photo only.
+3. CloudFront checks the signature at the edge. An unsigned, altered or expired link gets 403. On the first valid request, CloudFront fetches the photo from the ALB, adding the secret `X-Origin-Verify` header the ALB requires. The task streams it from S3 and sends `Cache-Control: public, max-age=86400`.
 4. Later viewers near the same edge location get it straight from the CloudFront cache, without reaching the task or S3.
 
 **Delete and restore**
