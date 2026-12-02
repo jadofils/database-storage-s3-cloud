@@ -8,9 +8,10 @@ Description: >
 # Reading order: Parameters -> 1 Distribution -> Outputs
 #
 # Two kinds of request, two cache rules:
-#   /api/photos/*/image  -> cached at the edge (a photo never changes once uploaded)
+#   /api/photos/*/image  -> signed links only, cached at the edge (a photo never changes once uploaded)
 #   everything else      -> never cached (pages, uploads, the gallery list), passed to the ALB
-# CloudFront is the only way in: the ALB's security group accepts CloudFront's ranges only.
+# This distribution is the only way in: the ALB's security group accepts CloudFront's ranges only,
+# and its listener forwards only requests carrying the secret X-Origin-Verify header added here.
 
 Parameters:
   Project:
@@ -62,6 +63,11 @@ Resources:
               HTTPPort: 80
               OriginProtocolPolicy: http-only   # no custom domain/certificate on the ALB in this lab
               OriginReadTimeout: 30
+            # Proves to the ALB that a request came through this distribution, not another one
+            # pointed at the ALB. The value is generated in Secrets Manager (6-service), never in Git.
+            OriginCustomHeaders:
+              - HeaderName: X-Origin-Verify
+                HeaderValue: !Sub '{{resolve:secretsmanager:${Project}-${Environment}-${Purpose}-origin-verify:SecretString}}'
         # Pages, the gallery list, uploads, delete and restore: always fresh from the application.
         DefaultCacheBehavior:
           TargetOriginId: photos-alb
@@ -72,6 +78,10 @@ Resources:
           CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
           OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
         # The photos themselves: cached at the edge for as long as the app's Cache-Control allows.
+        # TrustedKeyGroups: CloudFront serves a photo (from cache or from the app) only for a link
+        # signed by the app's key that has not expired. Anything else gets 403 at the edge, so a
+        # copied link stops working. The signature is not in the cache key (CachingOptimized
+        # ignores query strings), so all viewers still share one cached copy.
         CacheBehaviors:
           - PathPattern: /api/photos/*/image
             TargetOriginId: photos-alb
@@ -80,6 +90,8 @@ Resources:
             CachedMethods: [GET, HEAD]
             Compress: true
             CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+            TrustedKeyGroups:
+              - Fn::ImportValue: !Sub '${Project}-${Environment}-${Purpose}-photo-link-key-group-id'
       Tags:
         - Key: Project
           Value: !Ref Project
