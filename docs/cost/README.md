@@ -1,13 +1,10 @@
 # Cost
 
-**Source of the figures:** my AWS Pricing Calculator estimate (link to be added). No figure on this page is estimated outside the calculator.
+**Estimate:** [AWS Pricing Calculator estimate for the delivery photo service](https://calculator.aws/#/estimate?id=0b883b8a0022ebb75710ddd157c1fe6525995e90)
 
-| | USD |
-| --- | ---: |
-| Total per month | *from my calculator* |
-| Total per year (12 months) | *from my calculator* |
+The monthly and yearly totals, and the price of each service, are in the estimate. They are not copied here, because AWS prices change and a copied figure would go out of date. Open the link for the current numbers.
 
-## What to enter in the AWS Pricing Calculator
+## What the estimate contains
 
 **Region:** Europe (Ireland) `eu-west-1` unless stated otherwise. On-Demand prices.
 
@@ -16,7 +13,7 @@
 | AWS Fargate | Runs the photo app | Linux, x86; 2 tasks; 0.5 vCPU and 1 GB per task; 24 hours a day; 20 GB ephemeral storage |
 | Elastic Load Balancing | The ALB behind CloudFront | 1 Application Load Balancer; expected new connections per second |
 | Amazon RDS for PostgreSQL | Photo details | `db.t4g.micro`, **Multi-AZ**; 20 GB gp3; backup storage up to the database size (no extra charge) |
-| AWS Secrets Manager | Holds the database password | 1 secret |
+| AWS Secrets Manager | Holds the database password, the photo link signing key and the CloudFront origin header value | 3 secrets |
 | Amazon S3, Standard / Intelligent-Tiering (Ireland) | Primary photo bucket | Expected GB of photos; PUT requests = uploads per month; GET requests = cache misses only |
 | Amazon S3, Glacier Instant Retrieval (**Frankfurt** `eu-central-1`) | Replica photo bucket | Same GB as the primary |
 | S3 Cross-Region Replication | Copies photos to Frankfurt | Data transfer inter-Region: GB uploaded per month |
@@ -26,12 +23,15 @@
 | Amazon ECR | Container images | About 1 GB stored (15 released images kept) |
 
 **Not billed for this use:**
+
 - the S3 gateway endpoint;
 - ECS itself (you pay for Fargate);
 - Application Auto Scaling;
 - IAM and the GitHub OIDC provider;
 - CloudFormation and Git sync;
 - AWS CodeConnections;
+- CloudFront signed URLs, the public key and the key group;
+- the Lambda function that generates the signing key (it runs only when the stack is created);
 - AWS Budgets (first two budgets).
 
 GitHub Actions runs outside AWS.
