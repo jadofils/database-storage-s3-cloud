@@ -39,6 +39,7 @@ Onward needs to keep every rider's delivery photo safe for as long as it is need
 - [Restoring a DB instance to a specified time](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PIT.html)
 - [Restrict access to Application Load Balancers (CloudFront)](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/restrict-access-to-load-balancer.html)
 - [Choosing the price class for a CloudFront distribution](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/PriceClass.html)
+- [AWS Pricing Calculator estimate for the delivery photo service](https://calculator.aws/#/estimate?id=0b883b8a0022ebb75710ddd157c1fe6525995e90)
 - [Summary of the Amazon S3 service disruption in us-east-1 (2017)](https://aws.amazon.com/message/41926/)
 - Code Spaces shutdown after its AWS account was compromised (2014): InfoWorld, "Murder in the Amazon cloud"
 
@@ -79,7 +80,7 @@ This suits Onward better than the other options because:
 | Chief Technology Officer | Photos load quickly in every city, however many people view them. | The second request for a photo shows `Hit from cloudfront`. The app keeps answering when a task or a zone is stopped. |
 | Head of Security | Photos are seen only through Onward's system; there are no credentials in code and no public database. | A direct S3 request returns 403, even for an administrator. The database has `PubliclyAccessible = false`. gitleaks passes on both repositories. |
 | Head of Operations | No photo is ever lost, even if a Region or the bucket is lost, and deletions can be undone. | A photo uploaded today has `ReplicationStatus = COMPLETED` and exists in Frankfurt. A deleted photo is restored from the app. |
-| Finance Lead | Clear, controlled cost that grows slowly with photos and views. | The AWS Pricing Calculator estimate is linked in the cost page. Budget alerts are active. |
+| Finance Lead | Clear, controlled cost that grows slowly with photos and views. | The [AWS Pricing Calculator estimate](https://calculator.aws/#/estimate?id=0b883b8a0022ebb75710ddd157c1fe6525995e90) prices every service (details in the [cost page](../cost/README.md)). Budget alerts are active. |
 | Merchants and customers | Their photos are safe, private and quick to open on mobile connections. | Fewer disputes left unresolved for lack of evidence, and no leaked photos. |
 
 ### Limits and risks of my design
